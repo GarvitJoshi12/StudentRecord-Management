@@ -1,377 +1,565 @@
-#include <ctype.h>
-#include <errno.h>
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define DATA_FILE "student_records.txt"
-#define NAME_LEN 60
-#define DEPT_LEN 40
-#define LINE_LEN 256
+#define FILE_NAME "student_records.txt"
 
-/* A singly linked list is used to store student records dynamically. */
-typedef struct Student {
+// Student structure
+struct Student {
     int rollNo;
-    char name[NAME_LEN];
-    char department[DEPT_LEN];
+    char name[60];
+    char department[40];
     int semester;
     float cgpa;
     float attendance;
     struct Student *next;
-} Student;
+};
 
-static Student *head = NULL;
-static int nextRollNo = 1;
+struct Student *head = NULL;
+int nextRollNo = 1;
 
-static void trimNewline(char *text) {
-    text[strcspn(text, "\r\n")] = '\0';
-}
+// Save records in file
+void saveRecords() {
+    FILE *fp;
+    struct Student *temp;
 
-/* Names and departments may contain letters and spaces only. */
-static int hasOnlyAlphabetsAndSpaces(const char *text) {
-    int hasAlphabet = 0;
-    while (*text != '\0') {
-        if (isalpha((unsigned char)*text)) {
-            hasAlphabet = 1;
-        } else if (!isspace((unsigned char)*text)) {
-            return 0;
-        }
-        text++;
-    }
-    return hasAlphabet;
-}
+    fp = fopen(FILE_NAME, "w");
 
-static int readAlphabeticText(const char *prompt, char *value, size_t size) {
-    printf("%s", prompt);
-    if (fgets(value, (int)size, stdin) == NULL) {
-        return 0;
-    }
-    trimNewline(value);
-    if (!hasOnlyAlphabetsAndSpaces(value)) {
-        printf("Use alphabets and spaces only. Numbers and symbols are not allowed.\n");
-        return -1;
-    }
-    return 1;
-}
-
-static int readIntInRange(const char *prompt, int minimum, int maximum, int *value) {
-    char line[LINE_LEN];
-    char *end;
-    long number;
-
-    printf("%s", prompt);
-    if (fgets(line, sizeof(line), stdin) == NULL) return 0;
-    errno = 0;
-    number = strtol(line, &end, 10);
-    while (isspace((unsigned char)*end)) end++;
-    if (errno || end == line || *end != '\0' || number < minimum || number > maximum) {
-        printf("Enter a whole number from %d to %d.\n", minimum, maximum);
-        return -1;
-    }
-    *value = (int)number;
-    return 1;
-}
-
-static int readFloatInRange(const char *prompt, float minimum, float maximum, float *value) {
-    char line[LINE_LEN];
-    char *end;
-    float number;
-
-    printf("%s", prompt);
-    if (fgets(line, sizeof(line), stdin) == NULL) return 0;
-    errno = 0;
-    number = strtof(line, &end);
-    while (isspace((unsigned char)*end)) end++;
-    if (errno || end == line || *end != '\0' || number < minimum || number > maximum) {
-        printf("Enter a value from %.1f to %.1f.\n", minimum, maximum);
-        return -1;
-    }
-    *value = number;
-    return 1;
-}
-
-static Student *createStudent(void) {
-    Student *student = (Student *)calloc(1, sizeof(*student));
-    if (student == NULL) printf("Unable to allocate memory.\n");
-    return student;
-}
-
-static void appendStudent(Student *student) {
-    Student *current;
-    if (head == NULL) {
-        head = student;
+    if (fp == NULL) {
+        printf("File opening error!\n");
         return;
     }
-    for (current = head; current->next != NULL; current = current->next) { }
-    current->next = student;
-}
 
-static Student *findByRoll(int rollNo) {
-    Student *current;
-    for (current = head; current != NULL; current = current->next) {
-        if (current->rollNo == rollNo) return current;
+    temp = head;
+
+    while (temp != NULL) {
+        fprintf(fp, "%d|%s|%s|%d|%.2f|%.2f\n",
+                temp->rollNo, temp->name,
+                temp->department, temp->semester,
+                temp->cgpa, temp->attendance);
+
+        temp = temp->next;
     }
-    return NULL;
+
+    fclose(fp);
 }
 
-static int countStudents(void) {
+// Load records from file
+void loadRecords() {
+    FILE *fp;
+    struct Student *temp, *last = NULL;
+
+    fp = fopen(FILE_NAME, "r");
+
+    if (fp == NULL)
+        return;
+
+    while (1) {
+        temp = (struct Student *)malloc(sizeof(struct Student));
+
+        if (temp == NULL)
+            break;
+
+        if (fscanf(fp, "%d|%59[^|]|%39[^|]|%d|%f|%f",
+                   &temp->rollNo, temp->name,
+                   temp->department, &temp->semester,
+                   &temp->cgpa, &temp->attendance) != 6) {
+            free(temp);
+            break;
+        }
+
+        if (temp->rollNo <= 0 || temp->semester < 1 ||
+            temp->semester > 8 || temp->cgpa < 0 ||
+            temp->cgpa > 10 || temp->attendance < 0 ||
+            temp->attendance > 100) {
+            free(temp);
+            break;
+        }
+
+        temp->next = NULL;
+
+        if (head == NULL)
+            head = temp;
+        else
+            last->next = temp;
+
+        last = temp;
+
+        if (temp->rollNo >= nextRollNo)
+            nextRollNo = temp->rollNo + 1;
+
+        // Move to next line
+        while (fgetc(fp) != '\n' && !feof(fp)) {
+        }
+    }
+
+    fclose(fp);
+}
+
+// Count total students
+int countStudents() {
     int count = 0;
-    Student *current;
-    for (current = head; current != NULL; current = current->next) count++;
+    struct Student *temp = head;
+
+    while (temp != NULL) {
+        count++;
+        temp = temp->next;
+    }
+
     return count;
 }
 
-static void saveRecords(void) {
-    FILE *file = fopen(DATA_FILE, "w");
-    Student *current;
-    if (file == NULL) {
-        perror("Could not save records");
+// Add student
+void addStudent() {
+    struct Student *newStudent, *temp;
+
+    newStudent = (struct Student *)malloc(sizeof(struct Student));
+
+    if (newStudent == NULL) {
+        printf("Memory allocation failed!\n");
         return;
     }
-    fputs("rollNo|name|department|semester|cgpa|attendance\n", file);
-    for (current = head; current != NULL; current = current->next) {
-        fprintf(file, "%d|%s|%s|%d|%.2f|%.2f\n", current->rollNo,
-                current->name, current->department, current->semester,
-                current->cgpa, current->attendance);
-    }
-    fclose(file);
-}
 
-static void loadRecords(void) {
-    FILE *file = fopen(DATA_FILE, "r");
-    char line[LINE_LEN];
-    if (file == NULL) return; /* First run: no data file yet. */
-    fgets(line, sizeof(line), file); /* Header */
-    while (fgets(line, sizeof(line), file) != NULL) {
-        Student *student = createStudent();
-        char *token;
-        if (student == NULL) break;
-        trimNewline(line);
-        token = strtok(line, "|");
-        if (token == NULL) { free(student); continue; }
-        student->rollNo = atoi(token);
-        token = strtok(NULL, "|"); if (token == NULL) { free(student); continue; }
-        strncpy(student->name, token, NAME_LEN - 1);
-        token = strtok(NULL, "|"); if (token == NULL) { free(student); continue; }
-        strncpy(student->department, token, DEPT_LEN - 1);
-        token = strtok(NULL, "|"); if (token == NULL) { free(student); continue; }
-        student->semester = atoi(token);
-        token = strtok(NULL, "|"); if (token == NULL) { free(student); continue; }
-        student->cgpa = (float)atof(token);
-        token = strtok(NULL, "|"); if (token == NULL) { free(student); continue; }
-        student->attendance = (float)atof(token);
-        if (student->rollNo <= 0 || student->semester < 1 || student->semester > 8 ||
-            student->cgpa < 0 || student->cgpa > 10 || student->attendance < 0 || student->attendance > 100) {
-            free(student);
-            continue;
-        }
-        if (student->rollNo >= nextRollNo) nextRollNo = student->rollNo + 1;
-        appendStudent(student);
-    }
-    fclose(file);
-}
+    printf("\n--- Add Student ---\n");
 
-static void printTableHeader(void) {
-    printf("\n%-7s %-25s %-18s %-5s %-6s %-9s\n", "ROLL", "NAME", "DEPARTMENT", "SEM", "CGPA", "ATTENDANCE");
-    puts("--------------------------------------------------------------------------------");
-}
+    newStudent->rollNo = nextRollNo++;
 
-static void printStudent(const Student *student) {
-    printf("%-7d %-25.25s %-18.18s %-5d %-6.2f %-8.2f%%\n", student->rollNo,
-           student->name, student->department, student->semester,
-           student->cgpa, student->attendance);
-}
+    printf("Enter Name: ");
+    scanf(" %59[^\n]", newStudent->name);
 
-static void addStudent(void) {
-    Student *student = createStudent();
-    int result;
-    if (student == NULL) return;
-    puts("\n--- Add Student ---");
-    while ((result = readAlphabeticText("Name (alphabets only): ", student->name, sizeof(student->name))) < 0) { }
-    if (!result) { free(student); return; }
-    while ((result = readAlphabeticText("Department (alphabets only): ", student->department, sizeof(student->department))) < 0) { }
-    if (!result) { free(student); return; }
-    while ((result = readIntInRange("Semester (1-8): ", 1, 8, &student->semester)) < 0) { }
-    if (!result) { free(student); return; }
-    while ((result = readFloatInRange("CGPA (0-10): ", 0, 10, &student->cgpa)) < 0) { }
-    if (!result) { free(student); return; }
-    while ((result = readFloatInRange("Attendance % (0-100): ", 0, 100, &student->attendance)) < 0) { }
-    if (!result) { free(student); return; }
-    student->rollNo = nextRollNo++;
-    appendStudent(student);
-    saveRecords();
-    printf("Student added successfully. Assigned roll number: %d\n", student->rollNo);
-}
+    printf("Enter Department: ");
+    scanf(" %39[^\n]", newStudent->department);
 
-static void displayStudents(void) {
-    Student *current;
-    if (head == NULL) { puts("\nNo student records are available."); return; }
-    printTableHeader();
-    for (current = head; current != NULL; current = current->next) printStudent(current);
-    printf("\nTotal records: %d\n", countStudents());
-}
-
-static void searchStudent(void) {
-    int rollNo, result;
-    Student *student;
-    while ((result = readIntInRange("\nEnter roll number: ", 1, INT_MAX, &rollNo)) < 0) { }
-    if (!result) return;
-    student = findByRoll(rollNo);
-    if (student == NULL) { puts("Record not found."); return; }
-    puts("\n--- Student Record ---");
-    printf("Roll No.    : %d\nName        : %s\nDepartment  : %s\nSemester    : %d\nCGPA        : %.2f\nAttendance  : %.2f%%\n",
-           student->rollNo, student->name, student->department, student->semester, student->cgpa, student->attendance);
-}
-
-static void updateStudent(void) {
-    int rollNo, result;
-    Student *student;
-    while ((result = readIntInRange("\nEnter roll number to update: ", 1, INT_MAX, &rollNo)) < 0) { }
-    if (!result) return;
-    student = findByRoll(rollNo);
-    if (student == NULL) { puts("Record not found."); return; }
-    puts("Enter the complete replacement details.");
-    while ((result = readAlphabeticText("Name (alphabets only): ", student->name, sizeof(student->name))) < 0) { }
-    if (!result) return;
-    while ((result = readAlphabeticText("Department (alphabets only): ", student->department, sizeof(student->department))) < 0) { }
-    if (!result) return;
-    while ((result = readIntInRange("Semester (1-8): ", 1, 8, &student->semester)) < 0) { }
-    if (!result) return;
-    while ((result = readFloatInRange("CGPA (0-10): ", 0, 10, &student->cgpa)) < 0) { }
-    if (!result) return;
-    while ((result = readFloatInRange("Attendance % (0-100): ", 0, 100, &student->attendance)) < 0) { }
-    if (!result) return;
-    saveRecords();
-    puts("Record updated successfully.");
-}
-
-static void deleteStudent(void) {
-    int rollNo, result;
-    Student *current = head, *previous = NULL;
-    while ((result = readIntInRange("\nEnter roll number to delete: ", 1, INT_MAX, &rollNo)) < 0) { }
-    if (!result) return;
-    while (current != NULL && current->rollNo != rollNo) { previous = current; current = current->next; }
-    if (current == NULL) { puts("Record not found."); return; }
-    if (previous == NULL) head = current->next; else previous->next = current->next;
-    free(current);
-    saveRecords();
-    puts("Record deleted successfully.");
-}
-
-static int compareByName(const void *left, const void *right) {
-    const Student *a = *(const Student **)left;
-    const Student *b = *(const Student **)right;
-    return strcmp(a->name, b->name);
-}
-
-static int compareByMerit(const void *left, const void *right) {
-    const Student *a = *(const Student **)left;
-    const Student *b = *(const Student **)right;
-    if (a->cgpa < b->cgpa) return 1;
-    if (a->cgpa > b->cgpa) return -1;
-    return strcmp(a->name, b->name);
-}
-
-static Student **makeArray(int *size) {
-    int index = 0;
-    Student *current;
-    Student **students;
-    *size = countStudents();
-    if (*size == 0) return NULL;
-    students = malloc((size_t)*size * sizeof(*students));
-    if (students == NULL) return NULL;
-    for (current = head; current != NULL; current = current->next) students[index++] = current;
-    return students;
-}
-
-static void meritList(void) {
-    int size, i;
-    Student **students = makeArray(&size);
-    if (size == 0) { puts("\nNo student records are available."); return; }
-    if (students == NULL) { puts("Memory allocation failed."); return; }
-    qsort(students, (size_t)size, sizeof(*students), compareByMerit);
-    puts("\n--- Merit List (CGPA: high to low) ---");
-    printf("%-6s %-7s %-25s %-6s\n", "RANK", "ROLL", "NAME", "CGPA");
-    puts("--------------------------------------------------");
-    for (i = 0; i < size; i++) printf("%-6d %-7d %-25.25s %-6.2f\n", i + 1, students[i]->rollNo, students[i]->name, students[i]->cgpa);
-    free(students);
-}
-
-static void eligibilityList(void) {
-    float minimumCgpa, minimumAttendance;
-    int result, found = 0;
-    Student *current;
-    while ((result = readFloatInRange("\nMinimum CGPA (0-10): ", 0, 10, &minimumCgpa)) < 0) { }
-    if (!result) return;
-    while ((result = readFloatInRange("Minimum attendance % (0-100): ", 0, 100, &minimumAttendance)) < 0) { }
-    if (!result) return;
-    printTableHeader();
-    for (current = head; current != NULL; current = current->next) {
-        if (current->cgpa >= minimumCgpa && current->attendance >= minimumAttendance) { printStudent(current); found = 1; }
-    }
-    if (!found) puts("No students meet both criteria.");
-}
-
-static void statistics(void) {
-    Student *current;
-    float totalCgpa = 0, totalAttendance = 0, highest = 0, lowest = 10;
-    int count = 0, atRisk = 0;
-    if (head == NULL) { puts("\nNo data available for statistics."); return; }
-    for (current = head; current != NULL; current = current->next) {
-        totalCgpa += current->cgpa; totalAttendance += current->attendance;
-        if (current->cgpa > highest) highest = current->cgpa;
-        if (current->cgpa < lowest) lowest = current->cgpa;
-        if (current->attendance < 75) atRisk++;
-        count++;
-    }
-    printf("\n--- Academic Statistics ---\nTotal Students             : %d\nAverage CGPA               : %.2f\nHighest / Lowest CGPA      : %.2f / %.2f\nAverage Attendance         : %.2f%%\nBelow 75%% Attendance       : %d\n", count, totalCgpa / count, highest, lowest, totalAttendance / count, atRisk);
-}
-
-static void sortAndDisplayByName(void) {
-    int size, i;
-    Student **students = makeArray(&size);
-    if (size == 0) { puts("\nNo student records are available."); return; }
-    if (students == NULL) { puts("Memory allocation failed."); return; }
-    qsort(students, (size_t)size, sizeof(*students), compareByName);
-    puts("\n--- Students Sorted by Name ---");
-    printTableHeader();
-    for (i = 0; i < size; i++) printStudent(students[i]);
-    free(students);
-}
-
-static void freeMemory(void) {
-    Student *current = head;
-    while (current != NULL) { Student *next = current->next; free(current); current = next; }
-    head = NULL;
-}
-
-int main(void) {
-    int choice, result;
-    loadRecords();
-    puts("========================================================");
-    puts("       STUDENT RECORD MANAGEMENT SYSTEM");
-    puts("     BCA (AI & Data Science) | Data Structures PBL");
-    puts("========================================================");
     do {
-        puts("\n1. Add student\n2. Display all students\n3. Search by roll number\n4. Update student\n5. Delete student\n6. Merit list\n7. Eligibility list\n8. Academic statistics\n9. Sort and display by name\n0. Save and exit");
-        do { result = readIntInRange("Choose an option: ", 0, 9, &choice); } while (result < 0);
-        if (!result) break;
-        switch (choice) {
-            case 1: addStudent(); break;
-            case 2: displayStudents(); break;
-            case 3: searchStudent(); break;
-            case 4: updateStudent(); break;
-            case 5: deleteStudent(); break;
-            case 6: meritList(); break;
-            case 7: eligibilityList(); break;
-            case 8: statistics(); break;
-            case 9: sortAndDisplayByName(); break;
-            case 0: break;
-        }
-    } while (choice != 0);
+        printf("Enter Semester (1-8): ");
+        scanf("%d", &newStudent->semester);
+    } while (newStudent->semester < 1 || newStudent->semester > 8);
+
+    do {
+        printf("Enter CGPA (0-10): ");
+        scanf("%f", &newStudent->cgpa);
+    } while (newStudent->cgpa < 0 || newStudent->cgpa > 10);
+
+    do {
+        printf("Enter Attendance (0-100): ");
+        scanf("%f", &newStudent->attendance);
+    } while (newStudent->attendance < 0 ||
+             newStudent->attendance > 100);
+
+    newStudent->next = NULL;
+
+    if (head == NULL) {
+        head = newStudent;
+    } else {
+        temp = head;
+
+        while (temp->next != NULL)
+            temp = temp->next;
+
+        temp->next = newStudent;
+    }
+
     saveRecords();
+
+    printf("\nStudent added successfully!");
+    printf("\nAssigned Roll Number: %d\n", newStudent->rollNo);
+}
+
+// Display all students
+void displayStudents() {
+    struct Student *temp = head;
+
+    if (head == NULL) {
+        printf("\nNo student records available!\n");
+        return;
+    }
+
+    printf("\n%-7s %-25s %-18s %-5s %-6s %-10s\n",
+           "ROLL", "NAME", "DEPARTMENT", "SEM", "CGPA", "ATTENDANCE");
+
+    printf("--------------------------------------------------------------------------\n");
+
+    while (temp != NULL) {
+        printf("%-7d %-25s %-18s %-5d %-6.2f %-9.2f%%\n",
+               temp->rollNo, temp->name, temp->department,
+               temp->semester, temp->cgpa, temp->attendance);
+
+        temp = temp->next;
+    }
+
+    printf("\nTotal Students: %d\n", countStudents());
+}
+
+// Search student
+void searchStudent() {
+    int roll;
+    struct Student *temp = head;
+
+    printf("\nEnter Roll Number: ");
+    scanf("%d", &roll);
+
+    while (temp != NULL) {
+        if (temp->rollNo == roll) {
+            printf("\n--- Student Record ---\n");
+            printf("Roll Number: %d\n", temp->rollNo);
+            printf("Name: %s\n", temp->name);
+            printf("Department: %s\n", temp->department);
+            printf("Semester: %d\n", temp->semester);
+            printf("CGPA: %.2f\n", temp->cgpa);
+            printf("Attendance: %.2f%%\n", temp->attendance);
+            return;
+        }
+
+        temp = temp->next;
+    }
+
+    printf("\nRecord not found!\n");
+}
+
+// Update student
+void updateStudent() {
+    int roll;
+    struct Student *temp = head;
+
+    printf("\nEnter Roll Number to Update: ");
+    scanf("%d", &roll);
+
+    while (temp != NULL) {
+        if (temp->rollNo == roll) {
+            printf("\nEnter New Details\n");
+
+            printf("Enter Name: ");
+            scanf(" %59[^\n]", temp->name);
+
+            printf("Enter Department: ");
+            scanf(" %39[^\n]", temp->department);
+
+            do {
+                printf("Enter Semester (1-8): ");
+                scanf("%d", &temp->semester);
+            } while (temp->semester < 1 || temp->semester > 8);
+
+            do {
+                printf("Enter CGPA (0-10): ");
+                scanf("%f", &temp->cgpa);
+            } while (temp->cgpa < 0 || temp->cgpa > 10);
+
+            do {
+                printf("Enter Attendance (0-100): ");
+                scanf("%f", &temp->attendance);
+            } while (temp->attendance < 0 ||
+                     temp->attendance > 100);
+
+            saveRecords();
+
+            printf("\nRecord updated successfully!\n");
+            return;
+        }
+
+        temp = temp->next;
+    }
+
+    printf("\nRecord not found!\n");
+}
+
+// Delete student
+void deleteStudent() {
+    int roll;
+    struct Student *temp = head;
+    struct Student *prev = NULL;
+
+    printf("\nEnter Roll Number to Delete: ");
+    scanf("%d", &roll);
+
+    while (temp != NULL && temp->rollNo != roll) {
+        prev = temp;
+        temp = temp->next;
+    }
+
+    if (temp == NULL) {
+        printf("\nRecord not found!\n");
+        return;
+    }
+
+    if (prev == NULL)
+        head = temp->next;
+    else
+        prev->next = temp->next;
+
+    free(temp);
+
+    saveRecords();
+
+    printf("\nRecord deleted successfully!\n");
+}
+
+// Merit list
+void meritList() {
+    int n, i, j;
+    struct Student *temp;
+    struct Student **arr;
+
+    n = countStudents();
+
+    if (n == 0) {
+        printf("\nNo student records available!\n");
+        return;
+    }
+
+    arr = (struct Student **)malloc(n * sizeof(struct Student *));
+
+    if (arr == NULL) {
+        printf("Memory allocation failed!\n");
+        return;
+    }
+
+    temp = head;
+
+    for (i = 0; i < n; i++) {
+        arr[i] = temp;
+        temp = temp->next;
+    }
+
+    // Bubble sort by CGPA
+    for (i = 0; i < n - 1; i++) {
+        for (j = 0; j < n - i - 1; j++) {
+            if (arr[j]->cgpa < arr[j + 1]->cgpa) {
+                temp = arr[j];
+                arr[j] = arr[j + 1];
+                arr[j + 1] = temp;
+            }
+        }
+    }
+
+    printf("\n--- Merit List ---\n");
+    printf("%-7s %-7s %-25s %-6s\n",
+           "RANK", "ROLL", "NAME", "CGPA");
+
+    for (i = 0; i < n; i++) {
+        printf("%-7d %-7d %-25s %-6.2f\n",
+               i + 1, arr[i]->rollNo,
+               arr[i]->name, arr[i]->cgpa);
+    }
+
+    free(arr);
+}
+
+// Eligibility list
+void eligibilityList() {
+    float minCgpa, minAttendance;
+    int found = 0;
+    struct Student *temp = head;
+
+    printf("\nEnter Minimum CGPA: ");
+    scanf("%f", &minCgpa);
+
+    printf("Enter Minimum Attendance: ");
+    scanf("%f", &minAttendance);
+
+    printf("\n--- Eligible Students ---\n");
+
+    while (temp != NULL) {
+        if (temp->cgpa >= minCgpa &&
+            temp->attendance >= minAttendance) {
+
+            printf("\nRoll Number: %d", temp->rollNo);
+            printf("\nName: %s", temp->name);
+            printf("\nCGPA: %.2f", temp->cgpa);
+            printf("\nAttendance: %.2f%%\n", temp->attendance);
+
+            found = 1;
+        }
+
+        temp = temp->next;
+    }
+
+    if (found == 0)
+        printf("\nNo eligible students found!\n");
+}
+
+// Academic statistics
+void statistics() {
+    struct Student *temp = head;
+
+    float totalCgpa = 0;
+    float totalAttendance = 0;
+    float highest = 0;
+    float lowest = 10;
+
+    int count = 0;
+    int atRisk = 0;
+
+    if (head == NULL) {
+        printf("\nNo data available!\n");
+        return;
+    }
+
+    while (temp != NULL) {
+        totalCgpa += temp->cgpa;
+        totalAttendance += temp->attendance;
+
+        if (temp->cgpa > highest)
+            highest = temp->cgpa;
+
+        if (temp->cgpa < lowest)
+            lowest = temp->cgpa;
+
+        if (temp->attendance < 75)
+            atRisk++;
+
+        count++;
+        temp = temp->next;
+    }
+
+    printf("\n--- Academic Statistics ---\n");
+
+    printf("Total Students: %d\n", count);
+    printf("Average CGPA: %.2f\n", totalCgpa / count);
+    printf("Highest CGPA: %.2f\n", highest);
+    printf("Lowest CGPA: %.2f\n", lowest);
+    printf("Average Attendance: %.2f%%\n",
+           totalAttendance / count);
+    printf("Below 75%% Attendance: %d\n", atRisk);
+}
+
+// Sort students by name
+void sortByName() {
+    int n, i, j;
+    struct Student *temp;
+    struct Student **arr;
+
+    n = countStudents();
+
+    if (n == 0) {
+        printf("\nNo student records available!\n");
+        return;
+    }
+
+    arr = (struct Student **)malloc(n * sizeof(struct Student *));
+
+    if (arr == NULL) {
+        printf("Memory allocation failed!\n");
+        return;
+    }
+
+    temp = head;
+
+    for (i = 0; i < n; i++) {
+        arr[i] = temp;
+        temp = temp->next;
+    }
+
+    // Bubble sort by name
+    for (i = 0; i < n - 1; i++) {
+        for (j = 0; j < n - i - 1; j++) {
+            if (strcmp(arr[j]->name, arr[j + 1]->name) > 0) {
+                temp = arr[j];
+                arr[j] = arr[j + 1];
+                arr[j + 1] = temp;
+            }
+        }
+    }
+
+    printf("\n--- Students Sorted By Name ---\n");
+
+    for (i = 0; i < n; i++) {
+        printf("\nRoll: %d", arr[i]->rollNo);
+        printf("\nName: %s", arr[i]->name);
+        printf("\nDepartment: %s", arr[i]->department);
+        printf("\nSemester: %d", arr[i]->semester);
+        printf("\nCGPA: %.2f", arr[i]->cgpa);
+        printf("\nAttendance: %.2f%%\n", arr[i]->attendance);
+    }
+
+    free(arr);
+}
+
+// Free allocated memory
+void freeMemory() {
+    struct Student *temp;
+
+    while (head != NULL) {
+        temp = head;
+        head = head->next;
+        free(temp);
+    }
+}
+
+// Main function
+int main() {
+    int choice;
+
+    loadRecords();
+
+    do {
+        printf("\n====================================");
+        printf("\n     STUDENT RECORD MANAGEMENT");
+        printf("\n====================================");
+
+        printf("\n1. Add Student");
+        printf("\n2. Display All Students");
+        printf("\n3. Search Student");
+        printf("\n4. Update Student");
+        printf("\n5. Delete Student");
+        printf("\n6. Merit List");
+        printf("\n7. Eligibility List");
+        printf("\n8. Academic Statistics");
+        printf("\n9. Sort Students By Name");
+        printf("\n0. Save and Exit");
+
+        printf("\n\nEnter Your Choice: ");
+        scanf("%d", &choice);
+
+        switch (choice) {
+            case 1:
+                addStudent();
+                break;
+
+            case 2:
+                displayStudents();
+                break;
+
+            case 3:
+                searchStudent();
+                break;
+
+            case 4:
+                updateStudent();
+                break;
+
+            case 5:
+                deleteStudent();
+                break;
+
+            case 6:
+                meritList();
+                break;
+
+            case 7:
+                eligibilityList();
+                break;
+
+            case 8:
+                statistics();
+                break;
+
+            case 9:
+                sortByName();
+                break;
+
+            case 0:
+                saveRecords();
+                printf("\nRecords Saved Successfully!");
+                printf("\nThank You!\n");
+                break;
+
+            default:
+                printf("\nInvalid Choice! Try Again.\n");
+        }
+
+    } while (choice != 0);
+
     freeMemory();
-    puts("Records saved. Thank you for using the system.");
+
     return 0;
 }
